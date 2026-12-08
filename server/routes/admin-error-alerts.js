@@ -2,6 +2,7 @@
 //
 //   GET  /api/admin/error-alerts        the settings (on or off, recipients, thresholds) and the last alerts sent
 //   PUT  /api/admin/error-alerts        save the settings
+//   GET  /api/admin/error-alerts/active what is over a threshold right now (the Mission Control banner; works with email switched off)
 //   POST /api/admin/error-alerts/test   send a test alert to the saved recipients (at most one a minute)
 //
 // Every route is requireAuth (the admin account). The checking itself runs from cron (scripts/alert-error-spikes.js) and is off until the switch is on.
@@ -37,6 +38,10 @@ async function recentAlerts() {
   const [rows] = await pool.query('SELECT kind, summary, status, created_at FROM error_alerts ORDER BY id DESC LIMIT 15');
   return rows;
 }
+
+router.get('/active', requireAuth, async (req, res) => {
+  res.json(await A.currentSpikes((sql, p) => pool.query(sql, p)));
+});
 
 router.get('/', requireAuth, async (req, res) => {
   res.json(view(await A.loadConfig((sql, p) => pool.query(sql, p)), await recentAlerts()));

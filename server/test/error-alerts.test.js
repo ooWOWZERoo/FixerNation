@@ -68,7 +68,7 @@ function call(method, p, body = null) {
   });
 }
 
-const NOW = new Date('2026-11-24T15:00:00Z');
+let NOW = new Date('2026-11-24T15:00:00Z'); // the banner route uses the real clock, so its test sets this to now and puts it back
 const at = (minAgo) => new Date(NOW.getTime() - minAgo * 60000).toISOString().slice(0, 19).replace('T', ' ');
 const reset = () => {
   for (const t of ['settings', 'school_audit_log', 'client_errors', 'error_alerts']) db.exec(`DELETE FROM ${t}`);
@@ -227,3 +227,45 @@ test('WIRING: cron line, schema, alter script, mailer subject mark, Errors page 
   const guarded = read('server/routes/admin-error-alerts.js').match(/router\.(get|put|post|delete)\('[^']*', requireAuth,/g) || [];
   assert.equal(handlers.length, guarded.length);
 });
+
+test('MISSION CONTROL BANNER: the route lists what is over a limit right now, works with email switched off, leaves failed emails to the red banner, and is staff only', async () => {
+  const fixedNow = NOW; NOW = new Date();
+  try { await bannerChecks(); } finally { NOW = fixedNow; }
+  staticBannerChecks();
+});
+
+async function bannerChecks() {
+  reset();
+  signedIn = false;
+  assert.equal((await call('GET', '/api/admin/error-alerts/active')).status, 401);
+  signedIn = true;
+  assert.deepEqual((await call('GET', '/api/admin/error-alerts/active')).json, { spikes: [], more: 0 }, 'nothing wrong, no banner');
+  // alerts are OFF here (no settings at all): the banner still works, using the default limits
+  browsers(4, 3);                                                                  // 12 reports from 4 browsers
+  err({ kind: 'server_error', api: '/api/classrooms/:id', method: 'GET', message: 'ER_LOCK_WAIT_TIMEOUT', session: '', n: 3 });
+  err({ kind: 'email_failed', source: 'to @school.edu; subject: Welcome', message: '550', session: '' });
+  err({ page: '/old.html', ago: 120, n: 50 });                                      // an hour and more ago: not counted
+  const r = await call('GET', '/api/admin/error-alerts/active');
+  assert.equal(r.status, 200);
+  assert.equal(r.json.spikes.length, 2, 'the page error and the server error; the failed email is the red banner\'s job');
+  assert.deepEqual(r.json.spikes.map(s => s.kind).sort(), ['js_error', 'server_error']);
+  assert.match(r.json.spikes.find(s => s.kind === 'js_error').line, /12 reports from 4 browsers/);
+  assert.equal(r.json.more, 0);
+  assert.ok(!JSON.stringify(r.json).includes('/old.html'));
+  // the same limits as the emails: raising them hides it
+  setting('error_alerts_browser_reports', '100');
+  assert.deepEqual((await call('GET', '/api/admin/error-alerts/active')).json.spikes.map(s => s.kind), ['server_error']);
+  // more than five: five are listed and the rest are counted
+  reset();
+  for (let i = 0; i < 7; i++) err({ kind: 'server_error', api: `/api/route-${i}`, method: 'GET', message: `boom ${i}`, session: '', n: 3 });
+  const many = await call('GET', '/api/admin/error-alerts/active');
+  assert.equal(many.json.spikes.length, 5); assert.equal(many.json.more, 2);
+}
+
+function staticBannerChecks() {
+  // the page draws it with text only, and the check does not need the alerts table
+  const dash = read('admin-dashboard.html');
+  assert.match(dash, /id="spikeBanner"/); assert.match(dash, /\/api\/admin\/error-alerts\/active/);
+  assert.match(dash, /li\.textContent = s\.line/); assert.ok(!/spikeList[^;]*innerHTML/.test(dash));
+  assert.ok(!/error_alerts/.test(read('server/lib/error-alerts.js').slice(read('server/lib/error-alerts.js').indexOf('async function currentSpikes'), read('server/lib/error-alerts.js').indexOf('// The whole check.'))), 'currentSpikes reads only client_errors and settings');
+}

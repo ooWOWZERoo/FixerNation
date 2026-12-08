@@ -9,6 +9,7 @@
 // Plain portable SQL (no NOW(), no ON DUPLICATE KEY, no array parameters) so it runs in the node:sqlite tests as well as MariaDB.
 const { licenseOpenSql } = require('./license-access');
 const { ensureContact } = require('./teacher-onboarding');
+const { demoRecipients, createDemoContact } = require('./demo-morning-boost');
 
 const GROUP_KEY = 'morning_boost_recipients';
 const GROUP_NAME = 'Morning Boost Recipients';
@@ -113,7 +114,7 @@ async function ensureGroup(db) {
 
 // The sync. apply=false reports what would change and changes nothing. onlyUserId limits it to one person (used right after
 // a registration or assignment); the nightly and on-demand runs cover everyone.
-async function syncMorningBoostGroup(db, { apply = false, since = null, today = null, onlyUserId = null } = {}) {
+async function syncMorningBoostGroup(db, { apply = false, since = null, today = null, onlyUserId = null, now = new Date() } = {}) {
   const startDate = since || await readStartDate(db);
   const day = today || isoDay(new Date());
   const everyone = await eligibleUsers(db, { since: startDate, today: day, onlyUserId });
@@ -139,6 +140,29 @@ async function syncMorningBoostGroup(db, { apply = false, since = null, today = 
       else wouldCreate.push(person.email);
     }
     if (contactId) desired.set(Number(contactId), person);
+  }
+
+  // A person emailed a demo invitation (exactly one person on that invitation) belongs in the group while that demo is open, and leaves with it
+  // (lib/demo-morning-boost.js decides who; opt-outs, bounces and test addresses are already left out there). Someone who also holds a license stays for that reason.
+  let demoCount = 0, demoLeft = [];
+  const demo = await demoRecipients(db, { now });
+  demoLeft = demo.left;
+  let onlyEmail = null;
+  if (onlyUserId) { const [[u]] = await db.query('SELECT email FROM site_users WHERE id = ?', [onlyUserId]); onlyEmail = u ? String(u.email || '').trim().toLowerCase() : null; }
+  for (const d of demo.wanted) {
+    if (onlyUserId && d.email !== onlyEmail) continue; // a one-person run never touches anyone else
+    if (isExcluded(d.email, excludedDomains)) { demoLeft.push({ email: d.email, reason: 'excluded_domain' }); continue; }
+    let contactId = d.contactId;
+    if (!contactId) {
+      contactsToCreate += 1;
+      if (apply) contactId = await createDemoContact(db, d.email);
+      else wouldCreate.push(d.email);
+    }
+    if (contactId) {
+      demoCount += 1;
+      if (!desired.has(Number(contactId))) desired.set(Number(contactId), { id: null, email: d.email, name: '', roles: new Set(['demo_recipient']) });
+      else desired.get(Number(contactId)).roles.add('demo_recipient');
+    }
   }
 
   // Who is in the group now. For a one-person run only that person's own contact is looked at.
@@ -169,7 +193,7 @@ async function syncMorningBoostGroup(db, { apply = false, since = null, today = 
   eligible.forEach((p) => p.roles.forEach((r) => { byRole[r] += 1; }));
   return {
     applied: !!apply, startDate, today: day, groupExists: !!groupId, activated,
-    eligible: eligible.size, byRole, excluded,
+    eligible: eligible.size, byRole, excluded, demoRecipients: demoCount, demoLeft,
     add: toAdd.length + wouldCreate.length, remove: toRemove.length, contactsToCreate,
     addEmails: [...toAdd.map((id) => desired.get(id).email), ...wouldCreate],
     removeEmails: toRemove.map((m) => m.email),
@@ -185,4 +209,4 @@ async function syncMorningBoostForUser(db, siteUserId) {
   }
 }
 
-module.exports = { syncMorningBoostGroup, syncMorningBoostForUser, eligibleUsers, ensureGroup, GROUP_KEY, GROUP_NAME, DEFAULT_START_DATE, START_DATE_SETTING };
+module.exports = { syncMorningBoostGroup, syncMorningBoostForUser, eligibleUsers, ensureGroup, findGroup, GROUP_KEY, GROUP_NAME, DEFAULT_START_DATE, START_DATE_SETTING };

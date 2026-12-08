@@ -17,6 +17,7 @@ const { lockStatus, clearLock } = require('../lib/pin-lockout');
 const inv = require('../lib/public-demo-invitations');
 const E = require('../lib/public-demo-email');
 const { requireCrmRole } = require('../lib/crm-permissions');
+const { statusForInvitation } = require('../lib/demo-morning-boost');
 const { getSetting } = require('../lib/settings');
 const { workspaceFixtures } = require('../lib/public-demo-workspaces');
 const { workspaceTag } = require('../lib/sales-demo');
@@ -210,7 +211,7 @@ router.get('/invitations/:id/email', handle(async (req, res) => {
   const [template, replyTo, recipients] = await Promise.all([E.getTemplate(pool), getSetting('contact_email_quote'), E.listRecipients(pool, i.id)]);
   const out = {
     templateReady: !!template, templateEnabled: !!(template && template.enabled),
-    replyTo: replyTo || '', recipients,
+    replyTo: replyTo || '', recipients, morningBoost: await statusForInvitation(pool, i.id),
     limits: { perSend: E.MAX_PER_SEND, perInvitation: E.MAX_PER_INVITATION, perDay: await E.dailyCap(pool) },
   };
   if (i.open && template) Object.assign(out, E.previewFor(template, i, process.env.SITE_URL));
@@ -235,7 +236,7 @@ router.post('/invitations/:id/email', requireCrmRole('email_demo'), handle(async
   });
   // The audit row says who, how many and the Reply-To; the addresses are in the recipients table and the code is never written down here.
   await logAction(req, 'invitation_emailed', null, { id: i.id, people: r.results.length, sent: r.sent, failed: r.failed, skipped: r.skipped, replyTo: r.replyTo || null });
-  res.json({ ...r, recipients: await E.listRecipients(pool, i.id) });
+  res.json({ ...r, recipients: await E.listRecipients(pool, i.id), morningBoost: await statusForInvitation(pool, i.id) });
 }));
 
 // Pause or resume every demo at once (the master switch). Paused: no invitation works and no new one can start; nothing is lost.

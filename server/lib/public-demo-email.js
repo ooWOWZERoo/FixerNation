@@ -19,6 +19,7 @@ const inv = require('./public-demo-invitations');
 const { formatEastern } = require('./public-demo-window');
 const { renderTemplate } = require('./automations');
 const { touchByEmail } = require('./crm-contact-history');
+const { syncDemoMorningBoostSafely } = require('./demo-morning-boost');
 
 const EVENT_KEY = 'demo_invitation';
 const MAX_PER_SEND = 5;
@@ -191,6 +192,8 @@ async function sendInvitation(conn, { invitation, recipients, subject, body, rep
     if (result === 'sent') await touchByEmail(conn, c.email, now);
     results.push(result === 'sent' ? { email: c.email, result } : { email: c.email, result, reason: 'The mail server refused it. You can try again.' });
   }
+  // A demo emailed to exactly one person also puts that person on the Morning Boost list until the demo ends (docs/reference/demo-morning-boost-requirements.md).
+  if (results.some(r => r.result === 'sent')) await syncDemoMorningBoostSafely(conn, { now });
   return { results, sent: results.filter(r => r.result === 'sent').length, failed: results.filter(r => r.result === 'failed').length, skipped: results.filter(r => r.result === 'skipped').length, replyTo: reply };
 }
 

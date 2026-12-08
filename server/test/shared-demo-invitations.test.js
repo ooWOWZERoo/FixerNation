@@ -776,3 +776,199 @@ test('ROUTES: the new gate keeps the old safeguards: wrong tries are throttled, 
   assert.equal((await enter(a.accessCode, '192.0.2.78')).res.status, 200, 'another address is fine');
   await endAll();
 });
+
+// ============================================================================================================================================
+// A demo recipient gets Morning Boost while their demo is open (docs/reference/demo-morning-boost-requirements.md, owner's answers 2026-12-08).
+// There is no new group: the person joins the existing "Morning Boost Recipients" group, whose managed sync keeps them there for as long as the demo is open.
+// ============================================================================================================================================
+const DMB = require(path.join(SERVER, 'lib/demo-morning-boost.js'));
+const MBG = require(path.join(SERVER, 'lib/morning-boost-group.js'));
+const E = require(path.join(SERVER, 'lib/public-demo-email.js'));
+let mbReady = false;
+function mbSetup() {
+  if (mbReady) return;
+  mbReady = true;
+  const tryAlter = (sql) => { try { db.exec(sql); } catch { /* the column is already there */ } };
+  // The licensed-educators sync reads these columns; the invitations tests above did not need them.
+  for (const sql of ['ALTER TABLE site_users ADD COLUMN created_at TEXT', 'ALTER TABLE school_license_admins ADD COLUMN created_at TEXT', 'ALTER TABLE district_license_admins ADD COLUMN created_at TEXT',
+    'ALTER TABLE purchases ADD COLUMN school_id INTEGER', 'ALTER TABLE license_seats ADD COLUMN registered_at TEXT']) tryAlter(sql);
+  db.exec(`
+ALTER TABLE newsletter_contacts ADD COLUMN morning_boost_unsubscribed_at TEXT;
+CREATE TABLE contact_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, system_key TEXT);
+CREATE TABLE contact_group_members (contact_id INTEGER NOT NULL, group_id INTEGER NOT NULL, PRIMARY KEY (contact_id, group_id));
+CREATE TABLE morning_boost_email_config (id INTEGER PRIMARY KEY AUTOINCREMENT, enabled INTEGER DEFAULT 1);
+CREATE TABLE morning_boost_email_groups (config_id INTEGER NOT NULL, group_id INTEGER NOT NULL);
+CREATE TABLE campaign_sends (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT, status TEXT);
+CREATE TABLE email_automations (id INTEGER PRIMARY KEY AUTOINCREMENT, event_key TEXT UNIQUE, label TEXT, enabled INTEGER DEFAULT 1, subject TEXT, body TEXT);
+CREATE TABLE public_demo_invitation_recipients (id INTEGER PRIMARY KEY AUTOINCREMENT, invitation_id INTEGER NOT NULL, contact_id INTEGER, email TEXT NOT NULL, result TEXT NOT NULL, error_code TEXT, sent_by TEXT, sent_at TEXT);
+INSERT INTO email_automations (event_key, label, enabled, subject, body) VALUES ('demo_invitation', 'Demo invitation', 1, 'Your demo', 'Hi {{firstName}}, code {{accessCode}} until {{endDate}}');
+INSERT INTO morning_boost_email_config (enabled) VALUES (1);
+`);
+}
+const groupRow = () => db.prepare('SELECT id FROM contact_groups WHERE system_key = ?').get(MBG.GROUP_KEY);
+const inGroup = () => {
+  const g = groupRow();
+  return g ? db.prepare('SELECT nc.email FROM contact_group_members m JOIN newsletter_contacts nc ON nc.id = m.contact_id WHERE m.group_id = ? ORDER BY nc.email').all(g.id).map(r => r.email) : [];
+};
+const contactOf = (email) => db.prepare('SELECT * FROM newsletter_contacts WHERE LOWER(email) = ?').get(email.toLowerCase());
+const mailer = [];
+const sendFn = async (m) => { mailer.push(m); };
+async function emailDemo(invitation, addresses, now = T0) {
+  const i = await inv.getInvitation(conn, invitation.id, { secrets: true, now });
+  return E.sendInvitation(conn, { invitation: i, recipients: addresses.map(email => ({ email })), subject: 'Your demo', body: 'Hello {{firstName}}', replyTo: '', sentBy: 'staff', siteUrl: 'https://example.test', send: sendFn, now });
+}
+
+test('DEMO MORNING BOOST: emailing a demo to exactly one new person puts them in the EXISTING Morning Boost Recipients group, as a Subscribed contact in no other group', async () => {
+  mbSetup(); await endAll();
+  const a = await make('Solo prospect', { now: T0 });
+  const r = await emailDemo(a, ['Pat.Solo@School.test']);
+  assert.equal(r.sent, 1);
+  assert.deepEqual(inGroup(), ['pat.solo@school.test']);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM contact_groups").get().n, 1, 'one group in the whole system: the existing one, no second group');
+  assert.equal(groupRow().id > 0, true);
+  const c = contactOf('pat.solo@school.test');
+  assert.equal(c.status, 'Subscribed'); assert.equal(c.source, 'Demo invitation');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM contact_group_members WHERE contact_id = ?').get(c.id).n, 1, 'in no other group');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM morning_boost_email_groups WHERE group_id = ?').get(groupRow().id).n, 1, 'and it is one of the Morning Boost recipient groups');
+  assert.deepEqual(await DMB.statusForInvitation(conn, a.id, { now: T0 }), { active: true, email: 'pat.solo@school.test' });
+});
+
+test('DEMO MORNING BOOST: the nightly licensed-educators sync keeps the demo person while the demo is open, and a dry run changes nothing', async () => {
+  const before = inGroup();
+  const dry = await MBG.syncMorningBoostGroup(conn, { apply: false, now: T0 });
+  assert.equal(dry.applied, false); assert.deepEqual(inGroup(), before);
+  assert.equal(dry.demoRecipients, 1);
+  const one = await MBG.syncMorningBoostGroup(conn, { apply: true, now: T0, today: '2026-11-12' });
+  const two = await MBG.syncMorningBoostGroup(conn, { apply: true, now: T0, today: '2026-11-12' });
+  assert.deepEqual(inGroup(), ['pat.solo@school.test'], 'the license-based sync does not remove them');
+  assert.equal(one.add + one.remove + two.add + two.remove, 0, 'idempotent');
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM newsletter_contacts WHERE email LIKE 'pat.solo%'").get().n, 1, 'one contact, ever');
+});
+
+test('DEMO MORNING BOOST: when the demo ends the person is removed, and stays a Subscribed contact', async () => {
+  const open = (await inv.listInvitations(conn, { includeEnded: false, now: T0 })).find(i => i.label === 'Solo prospect');
+  await inv.endInvitation(conn, open.id, { rounds: ROUNDS, now: minutes(30) });
+  assert.deepEqual(inGroup(), []);
+  assert.equal(contactOf('pat.solo@school.test').status, 'Subscribed', 'only the group row goes; nothing else about them changes');
+  assert.deepEqual(await DMB.statusForInvitation(conn, open.id, { now: minutes(30) }), { active: false });
+});
+
+test('DEMO MORNING BOOST: a demo that simply runs out is cleaned up by the sweep, and an open one is left alone', async () => {
+  await endAll();
+  const keep = await make('Long one', { now: T0, days: 7 });
+  const short = await make('Short one', { now: T0, days: 1 });
+  await emailDemo(keep, ['keep@school.test']); await emailDemo(short, ['short@school.test']);
+  assert.deepEqual(inGroup(), ['keep@school.test', 'short@school.test']);
+  await inv.sweep(conn, { now: days(2), rounds: ROUNDS });
+  assert.deepEqual(inGroup(), ['keep@school.test'], 'the one whose time ran out is gone, the other stays');
+  await endAll();
+  await MBG.syncMorningBoostGroup(conn, { apply: true, now: days(2) });
+  assert.deepEqual(inGroup(), []);
+});
+
+test('DEMO MORNING BOOST: only ONE person counts: a group demo adds nobody, and a second person later removes the first', async () => {
+  await endAll();
+  const g = await make('Group demo', { now: T0 });
+  await emailDemo(g, ['one@school.test', 'two@school.test']);
+  assert.deepEqual(inGroup(), [], 'two people emailed at once: a group demo');
+  const s = await make('Becomes a group', { now: T0 });
+  await emailDemo(s, ['first@school.test']);
+  assert.deepEqual(inGroup(), ['first@school.test']);
+  await emailDemo(s, ['second@school.test']);
+  assert.deepEqual(inGroup(), [], 'a second person makes it a group demo, so the first is removed');
+  // a failed attempt and a repeat of the same address do not make it a group
+  const f = await make('Retry', { now: T0 });
+  db.prepare("INSERT INTO public_demo_invitation_recipients (invitation_id, email, result, error_code, sent_by, sent_at) VALUES (?, 'bounce-me@school.test', 'failed', '550', 'staff', ?)").run(f.id, '2026-11-12 15:00:00');
+  await emailDemo(f, ['real@school.test']); await emailDemo(f, ['REAL@school.test']);
+  assert.deepEqual(inGroup(), ['real@school.test']);
+});
+
+test('DEMO MORNING BOOST: pausing demos or extending one keeps the person; an opt-out, a bounce or a test address is never added or changed', async () => {
+  await endAll();
+  const a = await make('Keeps', { now: T0 });
+  await emailDemo(a, ['stays@school.test']);
+  await inv.setPaused(conn, true);
+  await MBG.syncMorningBoostGroup(conn, { apply: true, now: minutes(5) });
+  assert.deepEqual(inGroup(), ['stays@school.test'], 'a pause is a temporary hold, not an end');
+  await inv.setPaused(conn, false);
+  await inv.extendInvitation(conn, a.id, { days: 14, now: minutes(5) });
+  await MBG.syncMorningBoostGroup(conn, { apply: true, now: days(10) });
+  assert.deepEqual(inGroup(), ['stays@school.test']);
+
+  db.prepare("INSERT INTO newsletter_contacts (name, email, status, source) VALUES ('U', 'unsub@school.test', 'Unsubscribed', 'Homepage')").run();
+  db.prepare("INSERT INTO newsletter_contacts (name, email, status, source, morning_boost_unsubscribed_at) VALUES ('M', 'mbstop@school.test', 'Subscribed', 'Homepage', '2026-11-01 00:00:00')").run();
+  db.prepare("INSERT INTO campaign_sends (email, status) VALUES ('bounced@school.test', 'bounced')").run();
+  for (const email of ['unsub@school.test', 'mbstop@school.test', 'bounced@school.test', 'tester@example.com']) {
+    await endAll();
+    const d = await make('Quiet ' + email, { now: T0 });
+    // the invitation email itself refuses some of these, so record the send directly: the sync must hold the line on its own
+    db.prepare("INSERT INTO public_demo_invitation_recipients (invitation_id, email, result, sent_by, sent_at) VALUES (?, ?, 'sent', 'staff', '2026-11-12 15:01:00')").run(d.id, email);
+    const r = await MBG.syncMorningBoostGroup(conn, { apply: true, now: minutes(2) });
+    assert.deepEqual(inGroup(), [], `${email} is never added`);
+    assert.ok(r.demoLeft.some(l => l.email === email), `${email} is reported as left out`);
+  }
+  assert.equal(contactOf('unsub@school.test').status, 'Unsubscribed', 'an opt-out is never changed');
+  assert.ok(contactOf('mbstop@school.test').morning_boost_unsubscribed_at, 'the Morning Boost opt-out is kept');
+  assert.equal(contactOf('tester@example.com'), undefined, 'no contact is made for a test address');
+  assert.equal(contactOf('bounced@school.test'), undefined, 'and none for a bounced one');
+});
+
+test('DEMO MORNING BOOST: an existing contact keeps their label, status and other groups; only the Morning Boost group row comes and goes', async () => {
+  await endAll();
+  const id = Number(db.prepare("INSERT INTO newsletter_contacts (name, email, status, source) VALUES ('Dana', 'dana@school.test', 'Subscribed', 'Quote Request')").run().lastInsertRowid);
+  const other = Number(db.prepare("INSERT INTO contact_groups (name, system_key) VALUES ('Teachers', 'teachers')").run().lastInsertRowid);
+  db.prepare('INSERT INTO contact_group_members (contact_id, group_id) VALUES (?, ?)').run(id, other);
+  const d = await make('Existing', { now: T0 });
+  await emailDemo(d, ['dana@school.test']);
+  assert.deepEqual(inGroup(), ['dana@school.test']);
+  assert.equal(db.prepare('SELECT source FROM newsletter_contacts WHERE id = ?').get(id).source, 'Quote Request', 'their source is not rewritten');
+  await inv.endInvitation(conn, d.id, { rounds: ROUNDS, now: minutes(10) });
+  assert.deepEqual(inGroup(), []);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM contact_group_members WHERE contact_id = ? AND group_id = ?').get(id, other).n, 1, 'their other group is untouched');
+  assert.equal(db.prepare('SELECT status FROM newsletter_contacts WHERE id = ?').get(id).status, 'Subscribed');
+});
+
+test('DEMO MORNING BOOST: a person who also holds a license stays when their demo ends; the group is relinked to Morning Boost if staff unlinked it', async () => {
+  await endAll();
+  const siteUser = Number(db.prepare("INSERT INTO site_users (email, first_name, last_name, role, email_verified, created_at) VALUES ('licensed@school.test', 'Lee', 'Teach', 'teacher', 1, '2026-11-01 00:00:00')").run().lastInsertRowid);
+  const purchase = Number(db.prepare("INSERT INTO purchases (product_type, seat_count, payment_status, payment_method, license_status, expiration_date) VALUES ('group_license', 5, 'paid', 'stripe', 'active', '2027-06-30')").run().lastInsertRowid);
+  db.prepare("INSERT INTO license_seats (purchase_id, invited_email, status, registered_site_user_id, registered_at) VALUES (?, 'licensed@school.test', 'registered', ?, '2026-11-02 00:00:00')").run(purchase, siteUser);
+  const d = await make('Licensed too', { now: T0 });
+  await emailDemo(d, ['licensed@school.test']);
+  await MBG.syncMorningBoostGroup(conn, { apply: true, now: T0, today: '2026-11-12' });
+  assert.deepEqual(inGroup(), ['licensed@school.test']);
+  await inv.endInvitation(conn, d.id, { rounds: ROUNDS, now: minutes(10) });
+  await MBG.syncMorningBoostGroup(conn, { apply: true, now: minutes(10), today: '2026-11-12' });
+  assert.deepEqual(inGroup(), ['licensed@school.test'], 'their license keeps them, not the demo');
+  db.prepare('DELETE FROM morning_boost_email_groups').run(); // staff saved the Morning Boost page without ticking it
+  await MBG.syncMorningBoostGroup(conn, { apply: true, now: minutes(11), today: '2026-11-12' });
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM morning_boost_email_groups').get().n, 1, 'linked again');
+  db.prepare('DELETE FROM license_seats WHERE purchase_id = ?').run(purchase); db.prepare('DELETE FROM purchases WHERE id = ?').run(purchase); db.prepare('DELETE FROM site_users WHERE id = ?').run(siteUser); // only what this test made: the demo workspaces' own rows stay
+  await MBG.syncMorningBoostGroup(conn, { apply: true, now: minutes(12), today: '2026-11-12' });
+  assert.deepEqual(inGroup(), [], 'with no license and no open demo they leave');
+});
+
+test('DEMO MORNING BOOST: a failing sync never undoes the invitation email or the end of a demo', async () => {
+  await endAll();
+  const d = await make('Resilient', { now: T0 });
+  db.exec('ALTER TABLE contact_group_members RENAME TO contact_group_members_gone');
+  try {
+    const r = await emailDemo(d, ['resilient@school.test']);
+    assert.equal(r.sent, 1, 'the email was sent and recorded');
+    const ended = await inv.endInvitation(conn, d.id, { rounds: ROUNDS, now: minutes(3) });
+    assert.equal(ended.state, 'ended');
+  } finally { db.exec('ALTER TABLE contact_group_members_gone RENAME TO contact_group_members'); }
+});
+
+test('DEMO MORNING BOOST: it is wired into the send, the end, the sweep, Morning Boost itself and the Demo page', () => {
+  const fs = require('node:fs');
+  const read = (f) => fs.readFileSync(path.join(SERVER, f), 'utf8');
+  assert.match(read('lib/public-demo-email.js'), /syncDemoMorningBoostSafely\(conn, \{ now \}\)/);
+  const invSrc = read('lib/public-demo-invitations.js');
+  assert.equal((invSrc.match(/syncDemoMorningBoostSafely\(conn, \{ now \}\)/g) || []).length, 2, 'end and sweep');
+  const mb = read('routes/morning-boost.js');
+  assert.ok(mb.indexOf('syncDemoMorningBoostSafely(pool)') > -1 && mb.indexOf('syncDemoMorningBoostSafely(pool)') < mb.indexOf('SELECT group_id FROM morning_boost_email_groups WHERE config_id = ?', mb.indexOf('async function runMorningBoostSend')), 'synced BEFORE recipients are chosen');
+  assert.match(read('lib/morning-boost-group.js'), /demoRecipients\(db, \{ now \}\)/, 'the existing group sync asks who the demo people are');
+  assert.doesNotMatch(read('lib/demo-morning-boost.js'), /INSERT INTO contact_groups/, 'this feature never makes a group of its own');
+  assert.match(fs.readFileSync(path.join(SERVER, '..', 'admin-demo.html'), 'utf8'), /also gets the daily Morning Boost email until this demo ends/);
+});

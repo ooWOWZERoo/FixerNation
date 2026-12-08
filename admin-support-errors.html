@@ -51,7 +51,7 @@
         <div class="a-note" style="margin:0 0 12px;">
           Every 10 minutes the site checks the last hour. When one error crosses a limit below, the addresses you list get one email naming it, with a
           link back here. That error then stays quiet for the quiet hours, and a daily limit applies. Nothing is sent while this is off.
-          If the mail server itself is down an alert can't reach you, so a failed email also shows as a red banner on Mission Control.
+          Mission Control also shows an amber banner while a spike is going on, whether or not email is on. If the mail server is down, an alert can't reach you, so a failed email shows as a red banner there too.
         </div>
         <div style="margin-bottom:18px;"><label style="display:inline-flex; align-items:center; gap:8px; font-weight:600; cursor:pointer;"><input type="checkbox" id="alOn"> Send alert emails</label></div>
         <div class="a-field"><label for="alTo">Send to (up to 5 addresses, separated by commas)</label><input type="text" id="alTo" maxlength="400" placeholder="you@example.com"></div>

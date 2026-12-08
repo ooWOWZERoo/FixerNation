@@ -249,22 +249,23 @@ async function invLoadEmail(id, reset) {
 
 function invWhen(s) { var d = new Date(String(s).replace(' ', 'T') + 'Z'); return isNaN(d.getTime()) ? String(s) : d.toLocaleString(); }
 
-function invSentList(list) {
+function invSentList(list, mb) {
   if (!list.length) return '';
+  var mbNote = mb && mb.active ? '<div class="a-note" style="margin:10px 0 0;">' + esc(mb.email) + ' also gets the daily Morning Boost email until this demo ends.</div>' : '';
   return '<div style="font-weight:600; margin:14px 0 6px;">Sent to</div><table class="a-table"><thead><tr><th>Who</th><th>Result</th><th>When</th><th>By</th></tr></thead><tbody>' +
     list.map(function (r) {
       return '<tr><td>' + esc(r.email) + '</td><td>' + (r.result === 'sent' ? '<span class="a-pill a-pill-success">Sent</span>' : '<span class="a-pill a-pill-warning">Failed</span>') +
         '</td><td>' + esc(invWhen(r.sentAt)) + '</td><td>' + esc(r.sentBy) + '</td></tr>';
-    }).join('') + '</tbody></table>';
+    }).join('') + '</tbody></table>' + mbNote;
 }
 
 function invEmailHtml(open) {
   var e = inv.email, d = e.data, f = e.form;
   var h = '<div class="inv-sub"><div style="font-weight:600; margin-bottom:6px;">' + (open ? 'Email this invitation' : 'Emailed to') + '</div>';
   if (!d) return h + '<div class="a-hint">Loading...</div></div>';
-  if (!open) return h + invSentList(d.recipients) + '</div>';
+  if (!open) return h + invSentList(d.recipients, d.morningBoost) + '</div>';
   if (!d.templateReady) return h + '<div class="a-note">The demo invitation email isn\'t set up on the server yet.</div></div>';
-  if (!d.templateEnabled) return h + '<div class="a-note">The demo invitation email is switched off. You can turn it back on in <a href="admin-automations.html">Automations</a>.</div>' + invSentList(d.recipients) + '</div>';
+  if (!d.templateEnabled) return h + '<div class="a-note">The demo invitation email is switched off. You can turn it back on in <a href="admin-automations.html">Automations</a>.</div>' + invSentList(d.recipients, d.morningBoost) + '</div>';
   h += '<div class="a-note" style="margin:0 0 12px;">Each person gets their own email from Fixer Nation with the demo link and access code. The password and PIN stay behind the code. Replies go to the address in Reply to.</div>';
   h += '<div class="a-field" style="margin:0 0 8px;"><label for="emSearch">Find someone in the CRM</label><input type="text" id="emSearch" data-emf="search" placeholder="Name or email" style="min-width:260px;" autocomplete="off"></div>' +
     '<div id="emResults"></div>' +
@@ -284,7 +285,7 @@ function invEmailHtml(open) {
       return '<li>' + esc(r.email) + ': ' + (r.result === 'sent' ? 'Sent' : r.result === 'failed' ? 'Failed. ' + esc(r.reason || '') : 'Skipped: ' + esc(r.reason || '')) + '</li>';
     }).join('') + '</ul>';
   }
-  return h + invSentList(d.recipients) + '</div>';
+  return h + invSentList(d.recipients, d.morningBoost) + '</div>';
 }
 
 var emSearchTimer = null;
@@ -404,7 +405,7 @@ document.addEventListener('click', async function (e) {
         recipients: ef.to.map(function (t) { return { email: t.email }; }), replyTo: ef.replyTo, subject: ef.subject, body: ef.body
       });
       if (r) {
-        inv.email.results = r.results; inv.email.data.recipients = r.recipients;
+        inv.email.results = r.results; inv.email.data.recipients = r.recipients; inv.email.data.morningBoost = r.morningBoost;
         var failedOrSkipped = {}; r.results.forEach(function (x) { if (x.result !== 'sent') failedOrSkipped[x.email.toLowerCase()] = true; });
         ef.to = ef.to.filter(function (t) { return failedOrSkipped[t.email.toLowerCase()]; });
         fnToast(r.sent ? 'Sent to ' + r.sent + (r.sent === 1 ? ' person' : ' people') + (r.failed || r.skipped ? '. Some were not sent.' : '') : 'Nothing was sent');

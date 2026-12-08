@@ -6,6 +6,7 @@ const pool = require('../db/pool');
 const { requireAuth } = require('../middleware/auth');
 const { getSetting } = require('../lib/settings');
 const { classifySendError } = require('../lib/campaign-tracking');
+const { syncDemoMorningBoostSafely } = require('../lib/demo-morning-boost');
 const nodemailer = require('nodemailer');
 
 let _transporter = null;
@@ -623,6 +624,9 @@ router.get('/email/unsubscribe', async (req, res) => {
 // isResend: bool, originalSendId: for onlyFailed resends (re-send to recipients who failed).
 async function runMorningBoostSend({ targetDate, initiatedBy = null, isResend = false, originalSendId = null }) {
   await ensureConfig();
+  // Demo recipients: bring their group up to date (and linked to this send) BEFORE recipients are chosen, so a demo that ended minutes ago, or whose person
+  // opted out, can never receive today's email even if the 10-minute sweep has not run yet. Never blocks the send.
+  await syncDemoMorningBoostSafely(pool);
   const [[config]] = await pool.query('SELECT * FROM morning_boost_email_config ORDER BY id LIMIT 1');
   if (!config) return { ok: false, error: 'No Morning Boost email config found.' };
 

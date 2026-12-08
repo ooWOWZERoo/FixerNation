@@ -115,6 +115,14 @@ function describe(s) {
   return `${s.kind} on ${where}${what}. ${s.why}.`.slice(0, 400);
 }
 
+// What is over a threshold right now, for the Mission Control banner. Uses the same limits as the emails but does not need alerts to be switched on, because the banner
+// is how staff see a spike without email. Failed emails are left out (Mission Control already shows those in red). Never throws on a missing setting.
+async function currentSpikes(query, now = new Date(), limit = 5) {
+  const cfg = await loadConfig(query);
+  const spikes = (await findSpikes(query, cfg, now)).filter(s => s.kind !== 'email_failed');
+  return { spikes: spikes.slice(0, limit).map(s => ({ kind: s.kind, line: describe(s) })), more: Math.max(0, spikes.length - limit) };
+}
+
 // The whole check. With apply false it only reports. Never throws on a send failure: the failure is returned.
 //   ctx: { query, now, send({ recipients, spikes, held }) , apply, force }
 async function run({ query, now = new Date(), send, apply = false, cfg: given = null }) {
@@ -156,4 +164,4 @@ async function run({ query, now = new Date(), send, apply = false, cfg: given = 
   return out;
 }
 
-module.exports = { KEYS, DEFAULTS, RANGES, MAX_RECIPIENTS, WINDOW_MINUTES, ALERT_SUBJECT_MARK, parseRecipients, loadConfig, cleanSettings, findSpikes, describe, run, groupKey };
+module.exports = { currentSpikes, KEYS, DEFAULTS, RANGES, MAX_RECIPIENTS, WINDOW_MINUTES, ALERT_SUBJECT_MARK, parseRecipients, loadConfig, cleanSettings, findSpikes, describe, run, groupKey };

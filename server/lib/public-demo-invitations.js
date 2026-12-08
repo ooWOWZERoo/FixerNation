@@ -16,6 +16,7 @@ const bcrypt = require('bcryptjs');
 const A = require('./public-demo-admin');
 const { workspaceFixtures, workspaceLogins, workspaceLoginOf, MAX_DEMO_WORKSPACES } = require('./public-demo-workspaces');
 const { formatEastern } = require('./public-demo-window');
+const { syncDemoMorningBoostSafely } = require('./demo-morning-boost'); // a demo's one recipient leaves the Morning Boost demo group when it ends
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_DAYS = 14;
@@ -296,6 +297,7 @@ async function endInvitation(conn, id, { reason = 'ended', now = new Date(), rou
     await wipeAndClose(conn, Number(row.workspace_id), { rounds });
     await conn.query("UPDATE public_demo_workspaces SET status = 'free' WHERE id = ?", [row.workspace_id]);
     pauseCleared = await resumeIfNothingOpen(conn, { now });
+    await syncDemoMorningBoostSafely(conn, { now }); // never undoes the end of the demo
   }
   const out = await getInvitation(conn, id, { now });
   if (pauseCleared) out.pauseCleared = true; // the caller can say that demos are running again
@@ -356,6 +358,7 @@ async function sweep(conn, { now = new Date(), rounds = 10 } = {}) {
     repaired.push(Number(w.id));
   }
   if (ended.length || repaired.length) invalidateCache();
+  await syncDemoMorningBoostSafely(conn, { now }); // every sweep, so a person added or left behind by any path is put right within minutes
   return pauseCleared ? { ended, repaired, pauseCleared } : { ended, repaired }; // pauseCleared: demos were paused and the last open one ran out
 }
 
