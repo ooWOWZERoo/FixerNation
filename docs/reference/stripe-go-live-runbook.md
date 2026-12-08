@@ -1,6 +1,6 @@
 # Taking real card payments: Stripe go-live runbook
 
-Written 2026-12-08. **Production is in Stripe TEST mode today** (a checkout session made on the live site had an id starting `cs_test_`, 2026-12-08; real cards are declined, no money moves). The code needs no change to go live: it only reads two settings from `server/.env`. This runbook is what to do, in order, who does it, how to prove it worked, and how to undo it. Nothing in it can be done by Claude: it needs the Stripe account and the cPanel Terminal, and Claude never handles a Stripe key.
+Written 2026-12-08. **Status: production was in Stripe TEST mode until the owner switched it live on 2026-12-08** (the check said READY and a session made through the live site had a `cs_live_` id). Parts A to C are done; **part D (one real payment and a full refund) is still to do.** This document stays as the record of how it was done and as the procedure for re-checking or rolling back. Before the switch, a session made on the live site had an id starting `cs_test_` and real cards were declined. The code needs no change to go live: it only reads two settings from `server/.env`. This runbook is what to do, in order, who does it, how to prove it worked, and how to undo it. Nothing in it can be done by Claude: it needs the Stripe account and the cPanel Terminal, and Claude never handles a Stripe key.
 
 Who: **the person with access to the Stripe account** (the owner said on 2026-11-15 they had no Stripe access, so this may be someone else) for part A, and **the owner in the cPanel Terminal** for parts B to D.
 

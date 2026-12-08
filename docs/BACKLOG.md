@@ -2,6 +2,15 @@
 
 Things we have agreed to do later. Newest section first. Nothing here is started unless it says so. When an item is done, move it to `CHANGELOG.md` as part of its release and delete it here.
 
+## Stripe is live: what is left (added 2026-12-08)
+
+Production switched from Stripe test mode to live on 2026-12-08 (`docs/reference/stripe-go-live-runbook.md`). The check said READY and a session through the live site had a `cs_live_` id. Still open, all the owner's:
+
+- [ ] **One real payment and a full refund** (runbook part D): buy the lowest-priced item with your own card as `stripe-live-test@example.com`, confirm the paid order, the Stripe **Succeeded** and the webhook **200**, then refund it in full and see the flag on Customer Hub > Review refunds. Then ask Claude to clean up the test purchase (a purchase that owns seats cannot just be deleted from a contact page).
+- [ ] **Turn on Stripe's email for failed webhook deliveries** (Developers, Webhooks, your endpoint), so a stuck payment confirmation reaches you before a customer writes in.
+- [ ] **Decide the card-money risks before promoting card checkout:** the legal pages are unreviewed drafts (see "Legal pages" below), Stripe's page has no Terms box, and sales tax is not handled. Nothing refunds or removes a license automatically; a refund only raises a staff flag.
+- [ ] **Add one sentence to the live "Demo invitation" template** (Automations page): "While your demo is open you'll also get our daily Morning Boost email. Every one has an unsubscribe link." The demo recipient now joins Morning Boost for the length of their demo.
+
 ## Prospect demo for many overlapping groups (added 2026-11-12)
 
 The owner expects a continuous stream of groups demoing at the same time. The shared demo has one set of sample data, one end date and one code, so overlapping groups would see and wipe each other's work. Requirements drafted in `docs/reference/shared-demo-workspaces-requirements.md`: a pool of private workspaces (each its own fake district, school, classroom and five logins), one invitation per group (own code, password, PIN, end date, label), per-group tags and counts. Nothing is built.

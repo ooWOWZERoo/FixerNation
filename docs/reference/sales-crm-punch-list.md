@@ -82,7 +82,7 @@ Severity: H high, M medium, L low. "Where" is the file to start in.
 
 | # | Item | Status |
 |---|---|---|
-| V1 | Stripe test-mode run of card checkout after phase 4a (and again after S5) | OPEN, owner |
+| V1 | Card checkout run after phase 4a (and again after S5). Stripe is live since 2026-12-08, so this is now the real payment and full refund in `docs/reference/stripe-go-live-runbook.md` part D | OPEN, owner |
 | V2 | Browser click-through of the phase 4 pages (quote card, procurement card, Won handoff, Revise) | OPEN |
 | V3 | Open a Reports CSV export in a real spreadsheet | OPEN, owner |
 | V4 | Owner review of the 15 NULL-amount purchases | OPEN, owner |
