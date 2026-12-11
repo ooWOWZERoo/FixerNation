@@ -181,7 +181,8 @@
     document.addEventListener('keydown', onKey, true);
     overlay.querySelectorAll('[data-x]').forEach(function (b) { b.addEventListener('click', close); });
     overlay.addEventListener('mousedown', function (e) { if (e.target === overlay) close(); });
-    function showError(msg) { errEl.textContent = msg; errEl.hidden = false; }
+    // The message sits at the top of a dialog that scrolls, and the buttons sit at the bottom, so a refusal could be out of sight: bring it into view.
+    function showError(msg) { errEl.textContent = msg; errEl.hidden = false; if (errEl.scrollIntoView) errEl.scrollIntoView({ block: 'nearest' }); }
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       if (!o.onSubmit) return;
