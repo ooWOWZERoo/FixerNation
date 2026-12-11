@@ -206,6 +206,20 @@
   // Turns an API refusal into a sentence for the dialog.
   C.problem = function (r) { return (r.data && r.data.error) || 'That did not work. Try again.'; };
 
+  // A task's reminder date is a heads-up BEFORE the deadline (the server refuses one after the due day). The words for it live here so the two Add a task dialogs
+  // (admin-crm-tasks.html, crm-panels.js) say the same thing. Overdue tasks need no reminder: the Tasks page and Needs Attention flag them on their own.
+  C.REMIND_LABEL = 'Remind me before the due date (optional)';
+  C.REMIND_HINT = 'Pick a day on or before the due date. That day the task shows up on Needs Attention, so you get a nudge ahead of the deadline. Leave it empty if you only care about late tasks, since overdue ones are flagged on their own.';
+  C.REMIND_LATE = 'That day is after the due date, and a reminder has to come first. Choose a day on or before the due date, or clear it. Overdue tasks get flagged on their own anyway.';
+  C.REMIND_WARN = '<p class="crm-inline-error" id="tRemindWarn" role="status" hidden></p>'; // put this under the Due and Remind fields; C.watchReminder fills it
+  C.watchReminder = function (form) {
+    var due = form.querySelector('#tDue'), rem = form.querySelector('#tRemind'), warn = form.querySelector('#tRemindWarn');
+    if (!due || !rem || !warn) return;
+    function check() { var late = !!(due.value && rem.value && rem.value > due.value); warn.hidden = !late; warn.textContent = late ? C.REMIND_LATE : ''; }
+    due.addEventListener('change', check); rem.addEventListener('change', check); check();
+  };
+  C.remindIsLate = function (body) { return !!(body.dueOn && body.remindOn && String(body.remindOn) > String(body.dueOn)); };
+
   /* ---- Pickers -------------------------------------------------------------------------------------------------------------------- */
   // A search box plus a result list that stays a native <select>: typing finds, the select chooses. kind: 'contacts' | 'accounts' | 'opportunities'
   C.picker = function (form, kind, opts) {

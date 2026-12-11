@@ -82,14 +82,14 @@
       });
     }
     function form(t) {
-      C.dialog({
+      var dlg = C.dialog({
         title: t ? 'Edit the task' : 'Add a task', submit: 'Save',
         body: C.field('What needs doing?', '<input type="text" id="tTitle" maxlength="510" required value="' + esc(t ? t.title : '') + '">', '', 'tTitle') +
           C.field('Details (optional)', '<textarea id="tDetails" maxlength="2000">' + esc(t ? t.details || '' : '') + '</textarea>', '', 'tDetails') +
           '<div class="a-form-row">' + C.field('Due', '<input type="date" id="tDue" value="' + esc(t && t.dueOn ? String(t.dueOn).slice(0, 10) : '') + '">', '', 'tDue') +
           C.field('For', '<select id="tWho">' + C.ownerOptions(staff, t ? t.assignedAdminId : C.adminId, 'Nobody') + '</select>', '', 'tWho') + '</div>' +
           '<div class="a-form-row">' + C.field('Priority', '<select id="tPrio">' + [['normal', 'Normal'], ['high', 'High'], ['low', 'Low']].map(function (o) { return '<option value="' + o[0] + '"' + ((t ? t.priority : 'normal') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>', '', 'tPrio') +
-          C.field('Remind me on (optional)', '<input type="date" id="tRemind" value="' + esc(t && t.remindOn ? String(t.remindOn).slice(0, 10) : '') + '">', 'Not after the due day. It shows on Needs Attention that day.', 'tRemind') + '</div>' +
+          C.field(C.REMIND_LABEL, '<input type="date" id="tRemind" value="' + esc(t && t.remindOn ? String(t.remindOn).slice(0, 10) : '') + '">', C.REMIND_HINT, 'tRemind') + '</div>' + C.REMIND_WARN +
           C.field('At what time? (optional)', '<input type="time" id="tRemindAt" value="' + esc(t && t.remindTime ? t.remindTime : '') + '">', 'Needs a reminder date. Once the owner has switched reminder emails on, you get one email at this time (' + esc(t && t.remindTz ? t.remindTz : browserZone() || 'your time zone').replace(/_/g, ' ') + ').', 'tRemindAt') +
           (s.quotes && s.quotes.length ? C.field('About a quote (optional)', '<select id="tQuote"><option value="">No quote</option>' + s.quotes.map(function (q) { return '<option value="' + esc(q.id) + '"' + (t && t.quote && Number(t.quote.id) === Number(q.id) ? ' selected' : '') + '>' + esc(q.number || '#' + q.id) + '</option>'; }).join('') + '</select>', 'One of this deal\u2019s own quotes.', 'tQuote') : ''),
         onSubmit: function (f) {
@@ -97,10 +97,12 @@
           var at = f.querySelector('#tRemindAt').value; body.remindTime = at || null; if (at) body.remindTz = (t && t.remindTz) || browserZone(); // the time of day, in the zone the browser is in (or the one it was saved with)
           var qsel = f.querySelector('#tQuote'); if (qsel) body.quoteId = qsel.value ? Number(qsel.value) : null;
           if (!body.assignedAdminId) return 'Pick who will do it.';
+          if (C.remindIsLate(body)) return C.REMIND_LATE;
           var req = t ? api('PUT', '/api/crm/tasks/' + t.id, body) : api('POST', '/api/crm/tasks', withSubject(s, body));
           return req.then(function (r) { if (r.ok) { C.toast('Saved'); load(); return; } return problem(r); });
         }
       });
+      C.watchReminder(dlg.form);
     }
     function remove(t) {
       C.dialog({ title: 'Delete this task?', submit: 'Delete', danger: true, body: '<p>“' + esc(t.title) + '” will be removed. Tasks you finished stay in the list, so use that if you only want to tick it off.</p>',

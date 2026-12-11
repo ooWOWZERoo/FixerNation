@@ -33,7 +33,7 @@
 </div>
 
 <script src="admin-common.js?v=18"></script>
-<script src="crm-common.js?v=4"></script>
+<script src="crm-common.js?v=5"></script>
 <script>
 (function () {
   var C = FnCrm, esc = C.esc, root = document.getElementById('crmRoot');
@@ -179,7 +179,7 @@
         C.field('What needs doing?', '<input type="text" id="tTitle" maxlength="510" required>', '', 'tTitle') +
         C.field('Details (optional)', '<textarea id="tDetails" maxlength="2000"></textarea>', '', 'tDetails') +
         '<div class="a-form-row">' + C.field('Due', '<input type="date" id="tDue">', '', 'tDue') + C.field('For', '<select id="tWho">' + C.ownerOptions(staff, C.adminId, 'Nobody') + '</select>', '', 'tWho') + '</div>' +
-        '<div class="a-form-row">' + C.field('Priority', '<select id="tPrio"><option value="normal">Normal</option><option value="high">High</option><option value="low">Low</option></select>', '', 'tPrio') + C.field('Remind me on (optional)', '<input type="date" id="tRemind">', 'Not after the due day.', 'tRemind') + '</div>' +
+        '<div class="a-form-row">' + C.field('Priority', '<select id="tPrio"><option value="normal">Normal</option><option value="high">High</option><option value="low">Low</option></select>', '', 'tPrio') + C.field(C.REMIND_LABEL, '<input type="date" id="tRemind">', C.REMIND_HINT, 'tRemind') + '</div>' + C.REMIND_WARN +
         C.field('At what time? (optional)', '<input type="time" id="tRemindAt">', 'Needs a reminder date. Once the owner has switched reminder emails on, you get one email at this time (' + esc(browserZone() || 'your time zone').replace(/_/g, ' ') + ').', 'tRemindAt'),
       onSubmit: function (f) {
         var kind = f.querySelector('#tKind').value, sel = f.querySelector('[data-pick]');
@@ -187,6 +187,7 @@
         var body = { title: f.querySelector('#tTitle').value, details: f.querySelector('#tDetails').value, dueOn: f.querySelector('#tDue').value || null, assignedAdminId: Number(f.querySelector('#tWho').value), priority: f.querySelector('#tPrio').value, remindOn: f.querySelector('#tRemind').value || null };
         var at = f.querySelector('#tRemindAt').value; body.remindTime = at || null; if (at) body.remindTz = browserZone();
         if (!body.assignedAdminId) return 'Pick who will do it.';
+        if (C.remindIsLate(body)) return C.REMIND_LATE;
         body[kind === 'opportunities' ? 'opportunityId' : kind === 'accounts' ? 'accountId' : 'contactId'] = id;
         return C.api('POST', '/api/crm/tasks', body).then(function (r) { if (r.ok) { C.toast('Task added'); load(); return; } return C.problem(r); });
       }
@@ -197,6 +198,7 @@
       C.picker(dlg.form, kind, { preselect: true }); // the first match is chosen for you (and stays chosen while you keep typing), so typing a name and pressing Add works
     }
     dlg.form.querySelector('#tKind').addEventListener('change', pick);
+    C.watchReminder(dlg.form);
     pick();
   }
 })();
