@@ -47,7 +47,7 @@ test('notes are newest first, so the index and the month groups read in order', 
   const dates = RN.notes.map((n) => n.date);
   assert.equal(JSON.stringify(dates), JSON.stringify([...dates].sort().reverse()));
   const groups = RN.byMonth(RN.visible(true));
-  assert.equal(groups[0].month, 'November 2026');
+  assert.equal(groups[0].month, 'December 2026');
   assert.equal(groups.flatMap((g) => g.notes).length, RN.notes.length);
 });
 

@@ -35,6 +35,20 @@
   function item(title, who, body) { return { title: title, who: who, body: body }; }
 
   var NOTES = [
+    N('morning-boost-sign-in', false, '2026-12-11', '', 'A locked Morning Boost post now asks you to sign in when you are signed out', ['teachers'],
+      'A locked Morning Boost post now asks you to sign in if you are signed out, instead of telling you to get a license.',
+      'A locked post used to say it needed an active teacher license, even when the real problem was that you had been signed out. A teacher whose sign-in had expired could reasonably think their license was gone. Now a signed-out visitor gets a Sign in link. A signed-in teacher with no license is told that, and pointed to their school administrator to check their seat. Signing in from the box also unlocks the posts straight away, with no page reload.',
+      {
+        changed: [
+          item('Signed out? It says so', ['teachers'], 'A locked Morning Boost post shows a Sign in link first, with a link to get a license for anyone who does not have one yet.'),
+          item('Signed in without a license', ['teachers'], 'You see that your account has no active teacher license, and that your school administrator can check your seat if your school already has a license.'),
+          item('Posts unlock when you sign in', ['teachers'], 'After you sign in from the box, the locked posts open without reloading the page.')
+        ],
+        know: [
+          'If a post still looks locked after you sign in, check that you used the email address your school invited.'
+        ]
+      },
+      'On the Morning Boost page, when you open a locked post.', []),
     N('quote-decline', false, '2026-11-16', '', 'You can now decline a quote from the quote page', ['school', 'district'],
       'The quote page has a quiet "Decline this quote" link, with an optional reason, so you can tell us no without writing an email.',
       'If you are not going ahead with a quote, you can say so on the quote page: choose "Decline this quote", add a reason if you like, and we are told. The link then stops accepting that quote, and our team can help you with a different quote if you want one. If you declined by mistake, write to us and we can put the quote back.',

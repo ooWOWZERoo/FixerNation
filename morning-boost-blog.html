@@ -267,11 +267,13 @@ function openPostRead(id) {
     `${post.author || 'Fixer Nation Education'} · ${fnFormatDate(post.publishDate)}${post.locked ? '' : ' · ' + fnReadingTime(post.body)}`;
 
   if (post.locked) {
+    // A signed-out teacher with a license used to read "get a license" here. Say which it is.
+    const lockNote = favStore && favStore.signedIn
+      ? `🔒 Your account doesn't have an active teacher license yet. <a href="licenses.html" style="color:var(--coral-dark); font-weight:700;">Get a license →</a> If your school already has one, ask your school administrator to check your seat.`
+      : `🔒 Sign in to watch this post. <a href="#" onclick="openSignIn('Sign in to watch this post.'); return false;" style="color:var(--coral-dark); font-weight:700;">Sign in →</a> No license yet? <a href="licenses.html" style="color:var(--coral-dark); font-weight:700;">Get a license →</a>`;
     document.getElementById('postReadBody').innerHTML = `
       <p>${post.excerpt || ''}</p>
-      <div style="background:var(--cream-soft); border-radius:10px; padding:16px 18px; margin-top:10px;">
-        🔒 This post requires an active teacher license. <a href="licenses.html" style="color:var(--coral-dark); font-weight:700;">Get a license →</a> to access the full resource library.
-      </div>
+      <div style="background:var(--cream-soft); border-radius:10px; padding:16px 18px; margin-top:10px;">${lockNote}</div>
     `;
     document.getElementById('postReadOverlay').classList.add('show');
     return;
@@ -353,14 +355,16 @@ function openLinkedPost() {
   if (post) openPostRead(post.id); else FnFavorites.showToast(FnFavorites.MSG.gone);
 }
 
+function fetchPosts() {
+  return fetch('/api/blog/posts', { credentials: 'include' }).then(r => r.json()).catch(() => ({ posts: [] }));
+}
+function morningBoostPosts(res) {
+  return (res.posts || []).filter(p => (p.categories || [p.category]).includes(MB_CATEGORY));
+}
+
 async function startPage() {
-  const [postsRes] = await Promise.all([
-    fetch('/api/blog/posts', { credentials: 'include' }).then(r => r.json()).catch(() => ({ posts: [] })),
-    favStore.load(),
-  ]);
-  postsCache = (postsRes.posts || []).filter(p =>
-    (p.categories || [p.category]).includes(MB_CATEGORY)
-  );
+  const [postsRes] = await Promise.all([fetchPosts(), favStore.load()]);
+  postsCache = morningBoostPosts(postsRes);
   const saved = await favStore.applyPending(postsCache); // a star tapped before sign-in (also after the Microsoft redirect)
   render();
   if (saved !== null) FnFavorites.showToast(FnFavorites.MSG.added);
@@ -374,6 +378,8 @@ FnFavorites.bind({ store: favStore, rerender: render, signIn: openSignIn });
 document.addEventListener('fn-auth-changed', async () => {
   if (!favStore) return;
   await favStore.load();
+  // The posts were fetched while signed out, so a licensed teacher's posts are still locked: fetch them again.
+  postsCache = morningBoostPosts(await fetchPosts());
   const saved = await favStore.applyPending(postsCache);
   render();
   if (saved !== null) FnFavorites.showToast(FnFavorites.MSG.added);
