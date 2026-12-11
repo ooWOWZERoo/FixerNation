@@ -35,7 +35,7 @@
   function item(title, who, body) { return { title: title, who: who, body: body }; }
 
   var NOTES = [
-    N('morning-boost-sign-in', false, '2026-12-11', '', 'A locked Morning Boost post now asks you to sign in when you are signed out', ['teachers'],
+    N('morning-boost-sign-in', true, '2026-12-11', '', 'A locked Morning Boost post now asks you to sign in when you are signed out', ['teachers'],
       'A locked Morning Boost post now asks you to sign in if you are signed out, instead of telling you to get a license.',
       'A locked post used to say it needed an active teacher license, even when the real problem was that you had been signed out. A teacher whose sign-in had expired could reasonably think their license was gone. Now a signed-out visitor gets a Sign in link. A signed-in teacher with no license is told that, and pointed to their school administrator to check their seat. Signing in from the box also unlocks the posts straight away, with no page reload.',
       {
